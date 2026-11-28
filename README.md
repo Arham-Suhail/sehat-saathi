@@ -1,7 +1,6 @@
 # Sehat Saathi · صحت ساتھی
 
 > Hackathon entry: Capital Youth Expo, Healthcare track. Built Thursday Nov 26 to Saturday Nov 28, 2026.
-> **Prototype — tested with fake prescriptions and demo data only. Not for real patient data.**
 
 | | |
 |---|---|
