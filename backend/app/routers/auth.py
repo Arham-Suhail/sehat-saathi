@@ -336,8 +336,10 @@ async def delete_account(
 ) -> Response:
     """Permanently delete the caller's own account and everything stored about them.
 
-    Needs the password again. Elder: their medicines, reminders, check-ins, vitals, invite codes and
-    push subscriptions are deleted, and every family/doctor link to them is removed. Family/doctor:
+    Needs the password again. Elder: their medicines, reminders, check-ins, vitals, invite codes,
+    alerts, prescriptions, messages, audit views, meetings and push subscriptions are deleted, and every
+    family/doctor link to them is removed. Everyone: messages, notes and audit entries they wrote and
+    their place in meetings are removed. Family/doctor:
     their links and push subscriptions go with the account (the elders' data is untouched). Only the
     caller's own id is used in every query; existing tokens stop working because /me lookups fail.
     """
@@ -345,9 +347,33 @@ async def delete_account(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=WRONG_PASSWORD_ERROR)
     uid = user["_id"]
     if user.get("role") == "elder":
-        for coll in ("medicines", "reminders", "checkins", "vitals", "invites"):
+        # Everything about the elder (incl. the Nov 28 care features).
+        for coll in (
+            "medicines",
+            "reminders",
+            "checkins",
+            "vitals",
+            "invites",
+            "alerts",
+            "prescriptions",
+            "messages",
+            "views",
+            "vapi_calls",
+        ):
             await db[coll].delete_many({"elder_id": uid})
+        await db.meetings.delete_many({"elder_id": uid})
         await db.users.update_many({"linked_elder_ids": uid}, {"$pull": {"linked_elder_ids": uid}})
+    # Anything this person wrote or that names them, in other people's records.
+    await db.messages.delete_many({"from_id": uid})
+    await db.views.delete_many({"viewer_id": uid})
+    await db.medicines.update_many({"notes.by_id": uid}, {"$pull": {"notes": {"by_id": uid}}})
+    await db.meetings.delete_many({"created_by": uid})
+    await db.meetings.update_many(
+        {"member_ids": uid},
+        {"$pull": {"member_ids": uid, "participant_ids": uid}, "$unset": {f"responses.{uid}": ""}},
+    )
+    await db.alerts.delete_many({"data.for_user": uid})
+    await db.alerts.update_many({"acked_by": uid}, {"$pull": {"acked_by": uid}})
     await db.push_subscriptions.delete_many({"user_id": uid})
     await db.users.delete_one({"_id": uid})
     return Response(status_code=status.HTTP_204_NO_CONTENT)

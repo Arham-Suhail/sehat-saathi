@@ -8,6 +8,24 @@ permissions:
   contents: read
 
 jobs:
+  sast:
+    # Static security analysis: Semgrep (Python, OWASP Top 10, React, secrets) + Bandit. Fails on findings.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: install scanners
+        run: pip install semgrep==1.187.0 bandit==1.9.4
+      - name: semgrep
+        run: >
+          semgrep scan --metrics=off --error --severity ERROR --severity WARNING
+          --config p/python --config p/owasp-top-ten --config p/react --config p/secrets
+          backend/app frontend/src
+      - name: bandit
+        run: bandit -r backend/app -ll
+
   backend:
     runs-on: ubuntu-latest
     defaults:

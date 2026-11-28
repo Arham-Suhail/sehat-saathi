@@ -15,11 +15,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import Field
 
 from app.db import get_db
 from app.ids import parse_object_id
+from app.ratelimit import WRITE_LIMIT, limiter, user_key
 from app.schemas import OptText, Strict
 from app.security import get_current_user
 from app.services.care import raise_alert
@@ -143,7 +144,10 @@ async def people(
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_meeting(body: MeetingIn, user: dict = Depends(get_current_user), db=Depends(get_db)) -> dict:
+@limiter.limit(WRITE_LIMIT, key_func=user_key)
+async def create_meeting(
+    request: Request, body: MeetingIn, user: dict = Depends(get_current_user), db=Depends(get_db)
+) -> dict:
     target = _elder_for(user, body.elder_id)
     circle = await _circle(db, target)
     ids = list(dict.fromkeys(parse_object_id(p) for p in body.participant_ids))
@@ -227,8 +231,13 @@ async def _mine(db, meeting_id: str, user: dict) -> dict:
 
 
 @router.post("/{meeting_id}/respond")
+@limiter.limit(WRITE_LIMIT, key_func=user_key)
 async def respond(
-    meeting_id: str, body: RespondIn, user: dict = Depends(get_current_user), db=Depends(get_db)
+    request: Request,
+    meeting_id: str,
+    body: RespondIn,
+    user: dict = Depends(get_current_user),
+    db=Depends(get_db),
 ):
     m = await _mine(db, meeting_id, user)
     if m["created_by"] == user["_id"]:
@@ -243,7 +252,10 @@ async def respond(
 
 
 @router.post("/{meeting_id}/cancel")
-async def cancel(meeting_id: str, user: dict = Depends(get_current_user), db=Depends(get_db)):
+@limiter.limit(WRITE_LIMIT, key_func=user_key)
+async def cancel(
+    request: Request, meeting_id: str, user: dict = Depends(get_current_user), db=Depends(get_db)
+):
     m = await _mine(db, meeting_id, user)
     if m["created_by"] != user["_id"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NOT_ALLOWED)

@@ -65,6 +65,11 @@ def global_redeem_limit() -> str:
 
 # Per verified user: protects the free LLM quota.
 LLM_LIMIT = "10/minute;60/day"
+# Everyday writes added on Nov 28 (messages, notes, stock, I'm OK, meetings): stop floods / spam.
+WRITE_LIMIT = "20/minute;300/day"
+# Raises an urgent alert for every carer, or runs a heavy export: much tighter.
+ALERT_LIMIT = "3/minute;20/day"
+EXPORT_LIMIT = "3/minute;20/day"
 
 # Audit F7: one budget shared by ALL LLM routes and ALL accounts, so many throwaway
 # accounts can't drain the provider's free daily quota for everyone. Size it just under

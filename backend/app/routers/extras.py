@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.db import get_db
 from app.ids import parse_object_id
+from app.ratelimit import ALERT_LIMIT, EXPORT_LIMIT, WRITE_LIMIT, limiter, user_key
 from app.schemas import FallIn, MedicineOut, MessageIn, NoteIn, StockIn
 from app.security import get_current_user, require_role, resolve_elder_access
 from app.services.care import raise_alert
@@ -46,8 +47,12 @@ def _msg_out(d: dict) -> dict:
 
 # ---------- messages to the elder ----------
 @router.post("/messages", status_code=status.HTTP_201_CREATED)
+@limiter.limit(WRITE_LIMIT, key_func=user_key)
 async def send_message(
-    body: MessageIn, user: dict = Depends(require_role("family", "doctor")), db: Any = Depends(get_db)
+    request: Request,
+    body: MessageIn,
+    user: dict = Depends(require_role("family", "doctor")),
+    db: Any = Depends(get_db),
 ) -> dict:
     target = resolve_elder_access(user, body.elder_id, "read")
     doc = {
@@ -81,8 +86,9 @@ async def list_messages(
 
 
 @router.post("/messages/{message_id}/heart")
+@limiter.limit(WRITE_LIMIT, key_func=user_key)
 async def heart_message(
-    message_id: str, user: dict = Depends(require_role("elder")), db: Any = Depends(get_db)
+    request: Request, message_id: str, user: dict = Depends(require_role("elder")), db: Any = Depends(get_db)
 ) -> dict:
     mid = parse_object_id(message_id)
     res = await db.messages.update_one(
@@ -104,8 +110,13 @@ async def _med(db: Any, user: dict, medicine_id: str, elder_id: str | None) -> t
 
 
 @router.post("/medicines/{medicine_id}/stock", response_model=MedicineOut)
+@limiter.limit(WRITE_LIMIT, key_func=user_key)
 async def set_stock(
-    medicine_id: str, body: StockIn, user: dict = Depends(get_current_user), db: Any = Depends(get_db)
+    request: Request,
+    medicine_id: str,
+    body: StockIn,
+    user: dict = Depends(get_current_user),
+    db: Any = Depends(get_db),
 ) -> MedicineOut:
     from app.routers.medicines import medicine_out
 
@@ -118,8 +129,13 @@ async def set_stock(
 
 
 @router.post("/medicines/{medicine_id}/notes", response_model=MedicineOut)
+@limiter.limit(WRITE_LIMIT, key_func=user_key)
 async def add_note(
-    medicine_id: str, body: NoteIn, user: dict = Depends(get_current_user), db: Any = Depends(get_db)
+    request: Request,
+    medicine_id: str,
+    body: NoteIn,
+    user: dict = Depends(get_current_user),
+    db: Any = Depends(get_db),
 ) -> MedicineOut:
     from app.routers.medicines import medicine_out
 
@@ -129,13 +145,20 @@ async def add_note(
     med = await db.medicines.find_one({"_id": mid, "elder_id": target})
     if not med:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nahi mila")
-    note = {"text": body.text, "by_name": user["name"], "by_role": user["role"], "at": datetime.now(UTC)}
+    note = {
+        "text": body.text,
+        "by_id": user["_id"],  # so the note can be removed if the author deletes their account
+        "by_name": user["name"],
+        "by_role": user["role"],
+        "at": datetime.now(UTC),
+    }
     await db.medicines.update_one({"_id": mid}, {"$push": {"notes": {"$each": [note], "$slice": -50}}})
     return medicine_out(await db.medicines.find_one({"_id": mid}))
 
 
 # ---------- possible fall, unanswered ----------
 @router.post("/alerts/fall", status_code=status.HTTP_201_CREATED)
+@limiter.limit(ALERT_LIMIT, key_func=user_key)
 async def fall_alert(
     body: FallIn, request: Request, user: dict = Depends(require_role("elder")), db: Any = Depends(get_db)
 ) -> dict:
@@ -173,7 +196,10 @@ async def logout(request: Request, user: dict = Depends(get_current_user), db: A
 
 # ---------- download my data / who viewed it ----------
 @router.get("/me/export")
-async def export_my_data(user: dict = Depends(get_current_user), db: Any = Depends(get_db)) -> dict:
+@limiter.limit(EXPORT_LIMIT, key_func=user_key)
+async def export_my_data(
+    request: Request, user: dict = Depends(get_current_user), db: Any = Depends(get_db)
+) -> dict:
     """Everything the app holds about you, as JSON (no password hash, no tokens)."""
     out: dict[str, Any] = {
         "account": {"name": user["name"], "email": user["email"], "role": user["role"]},

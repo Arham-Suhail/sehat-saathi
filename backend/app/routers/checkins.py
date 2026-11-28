@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
 from app.db import get_db
 from app.llm import get_text
 from app.push import alert_carers_of_concern
-from app.ratelimit import LLM_LIMIT, limiter, llm_global, user_key
+from app.ratelimit import LLM_LIMIT, WRITE_LIMIT, limiter, llm_global, user_key
 from app.schemas import CheckinOut, CheckinTextIn, CheckinVoiceIn
 from app.security import get_current_user, require_role, resolve_elder_access
 from app.services.care import raise_alert
@@ -146,7 +146,9 @@ OK_REPLY = {
 
 
 @router.post("/ok", response_model=CheckinOut, status_code=status.HTTP_201_CREATED)
+@limiter.limit(WRITE_LIMIT, key_func=user_key)
 async def im_ok(
+    request: Request,
     lang: str = Query("roman", pattern="^(roman|ur|en)$"),
     user: dict = Depends(require_role("elder")),
     db: Any = Depends(get_db),

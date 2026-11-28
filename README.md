@@ -171,7 +171,7 @@ Details: `docs/security-checklist.md`, `docs/security/audit-findings.md`, `docs/
 ## Known limitations
 - **Family alerts when the family's app is fully closed:** repeating native alarms start once the app has seen the
   alert; on the website, Web Push delivers it. A real fix is Firebase Cloud Messaging (not set up yet).
-- The APK is **debug-signed** (for the demo); a signed release build is needed for the Play Store.
+- The APK is a **release build** (not debuggable) signed with a project key kept outside the repo. If you installed an earlier debug APK, uninstall it once before installing this one (different signature).
 - **AI output can be wrong:** every extraction is reviewed by a person, unclear lines ask for a pharmacist, and
   alternatives always say "needs doctor verification". The app does not replace a doctor.
 - The **fall check** is a prototype (phone sensor, only while the app is open) and can miss falls or raise false
