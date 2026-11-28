@@ -14,6 +14,7 @@ Every route: role + ownership checks (resolve_elder_access / require_role), Stri
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.db import get_db
@@ -31,6 +32,19 @@ _app_latest = (3, 1)  # latest Android app version (major, minor)
 def _iso(v: Any) -> Any:
     if isinstance(v, datetime):
         return (v if v.tzinfo else v.replace(tzinfo=UTC)).isoformat()
+    return v
+
+
+def _plain(v: Any) -> Any:
+    """JSON-safe copy at any depth: ObjectId -> str, datetime -> ISO (export had nested ids / dates)."""
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, list | tuple):
+        return [_plain(x) for x in v]
+    if isinstance(v, datetime):
+        return _iso(v)
+    if isinstance(v, ObjectId):
+        return str(v)
     return v
 
 
@@ -207,14 +221,10 @@ async def export_my_data(
     }
     if user["role"] == "elder":
         eid = user["_id"]
-        clean = lambda docs, drop=("elder_id",): [  # noqa: E731
-            {
-                k: (str(v) if k.endswith("_id") or k == "_id" else _iso(v))
-                for k, v in d.items()
-                if k not in drop
-            }
-            for d in docs
-        ]
+
+        def clean(docs: list[dict], drop: tuple = ("elder_id",)) -> list[dict]:
+            return [{k: _plain(v) for k, v in d.items() if k not in drop} for d in docs]
+
         out["medicines"] = clean(await db.medicines.find({"elder_id": eid}).to_list(length=200))
         since = datetime.now(UTC) - timedelta(days=60)
         out["doses"] = clean(
@@ -224,7 +234,14 @@ async def export_my_data(
         out["checkins"] = clean(await db.checkins.find({"elder_id": eid}).to_list(length=500))
         out["vitals"] = clean(await db.vitals.find({"elder_id": eid}).to_list(length=500))
         out["prescriptions"] = clean(await db.prescriptions.find({"elder_id": eid}).to_list(length=50))
-        out["emergency_contact"] = user.get("emergency_contact")
+        out["emergency_contact"] = _plain(user.get("emergency_contact"))
+        out["messages"] = clean(
+            await db.messages.find({"elder_id": eid}).to_list(length=200), ("elder_id", "from_id")
+        )
+        out["meetings"] = clean(
+            await db.meetings.find({"elder_id": eid}).to_list(length=100),
+            ("elder_id", "member_ids", "participant_ids", "responses", "created_by"),
+        )
     return out
 
 

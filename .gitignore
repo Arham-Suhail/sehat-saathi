@@ -26,3 +26,6 @@ Thumbs.db
 
 # Local test images (only fake prescriptions, but keep them out of git)
 samples/private/
+
+# local fuzzing tokens (scripts/fuzz_server.py)
+backend/fuzz_tokens.json

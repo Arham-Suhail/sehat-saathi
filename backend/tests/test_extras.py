@@ -167,3 +167,20 @@ async def test_hourly_tick_inactive(client, db):
     await hourly_tick(db, datetime.now(UTC) + timedelta(hours=2))
     kinds = [a["kind"] for a in (await client.get("/alerts", headers=auth(fam["token"]))).json()]
     assert "inactive" in kinds
+
+
+async def test_export_with_nested_ids_and_dates(client):
+    """Fuzzing found /me/export 500 when documents had nested ObjectIds / datetimes (notes, prescriptions)."""
+    elder, fam, _, _ = await circle(client)
+    eid = (await client.get("/me", headers=auth(elder["token"]))).json()["id"]
+    med = (await _meds(client, elder))[0]
+    await client.post(
+        f"/medicines/{med['id']}/notes", json={"text": "n", "elder_id": eid}, headers=auth(fam["token"])
+    )
+    await client.post(f"/medicines/{med['id']}/ask", json={}, headers=auth(elder["token"]))
+    await client.post("/messages", json={"elder_id": eid, "text": "hi"}, headers=auth(fam["token"]))
+    r = await client.get("/me/export", headers=auth(elder["token"]))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["medicines"][0]["notes"][0]["text"] == "n" and body["messages"]
+    assert "password" not in r.text and "from_id" not in r.text

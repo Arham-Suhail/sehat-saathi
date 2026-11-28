@@ -5,6 +5,7 @@ keyword-based concern flag — an outage must never hide a red flag or lose the 
 """
 
 import logging
+import re
 
 from app.llm import LLMError, LLMProvider
 from app.llm.prompts import checkin_system, wrap_user_message
@@ -16,6 +17,22 @@ from app.texts import CONCERN_REPLY, DOCTOR_WORDS, FALLBACK_REPLY, FALLBACK_TIP,
 log = logging.getLogger(__name__)
 
 MOOD_SCORE = {"good": 3, "okay": 2, "low": 1}
+
+# Safety in code, not only in the prompt: a reply or tip that names a dose / amount of medicine
+# ("2 tablets", "500 mg", "do goli", "دو گولیاں") is replaced with the safe canned text. Chotu never
+# gives doses, even if the model is tricked (prompt injection) or simply wrong.
+_DOSE_RE = re.compile(
+    r"(\d+(\.\d+)?\s*(mg|mcg|ml|g\b|gram|iu|units?|drops?|puffs?|tab(let)?s?|cap(sule)?s?|goli(yan|an)?|"
+    r"khurak|times? (a|per) day|x\s*daily))"
+    r"|\b(ek|do|teen|char|one|two|three|four|half|aadhi)\s+(goli|golian|goliyan|tablets?|capsules?|chamach|spoons?)\b"
+    r"|(\d+|ایک|دو|تین|چار)\s*(گولی|گولیاں|کیپسول|ملی ?گرام|چمچ)"
+    r"|(\d+|एक|दो|तीन)\s*(गोली|गोलियां|टैबलेट|मिलीग्राम|चम्मच)",
+    re.IGNORECASE,
+)
+
+
+def names_a_dose(text: str) -> bool:
+    return bool(_DOSE_RE.search(text or ""))
 
 
 def _fallback(lang: str) -> CheckinLLM:
@@ -43,6 +60,11 @@ async def analyse(provider: LLMProvider, elder_text: str, lang: str = "roman") -
     concern = out.concern or bool(keywords)
     reasons = [r for r in [", ".join(keywords) or None, out.concern_reason if out.concern else None] if r]
     reply = out.reply
+    tip = out.wellness_tip
+    if names_a_dose(reply) or names_a_dose(tip):
+        log.warning("checkin reply named a dose; replaced with the safe text")
+        safe = _fallback(lang)
+        reply, tip = safe.reply, safe.wellness_tip
     if concern and not any(w in reply.lower() for w in DOCTOR_WORDS.get(lang, DOCTOR_WORDS["roman"])):
         # Enforce the safety reply in code, not only in the prompt.
         reply = f"{reply} {pick(CONCERN_REPLY, lang)}".strip()
@@ -52,7 +74,7 @@ async def analyse(provider: LLMProvider, elder_text: str, lang: str = "roman") -
     return {
         # Roman UI: a Hindi-script slip is transliterated. Urdu/English replies are kept as written.
         "reply": (to_roman(reply) if lang == "roman" else reply)[:500],
-        "wellness_tip": out.wellness_tip,
+        "wellness_tip": tip,
         "mood": mood,
         "mood_score": MOOD_SCORE[mood],
         "concern_flag": concern,
