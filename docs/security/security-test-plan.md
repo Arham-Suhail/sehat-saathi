@@ -349,3 +349,15 @@ OWASP ZAP, Nuclei, MobSF, promptfoo / garak, Hypothesis state machine, Schemathe
 | A4 | Live headers / CORS / docs | **Pass.** API: CSP `default-src 'none'`, HSTS, nosniff, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, Permissions-Policy; unknown origin → 400 on preflight, only the app origin allowed; `/docs` and `/openapi.json` → 404 in production; unauthenticated → 401 with `WWW-Authenticate: Bearer`. Website: CSP, HSTS, nosniff, `DENY`, Permissions-Policy present. P3: Vercel sends `Access-Control-Allow-Origin: *` on static files (public assets only). |
 | A5 | Dependencies + secrets | pip-audit, npm audit and gitleaks (full history) keep running in CI on every push. |
 | F4, F5 | Revocation cache, client PIN | Accepted and documented (single instance; PIN is a casual shared-phone lock). |
+
+### 16.1 Second round (19:00–19:45): injection, fuzzing, AI red team
+
+| # | Check | Result |
+|---|---|---|
+| B1 | SQL + NoSQL injection on every auth endpoint (login, register, register/verify, password forgot / reset, invite redeem) and on path / query params of 8 data routes | **Pass — 288 cases** (`tests/test_injection_auth.py`): 8 SQL strings, 8 NoSQL strings, 9 operator objects / arrays / types. Never a token, never a 500; the real account still logs in after every payload. MongoDB has no SQL, and the strict schemas reject operator objects (422). |
+| B2 | Schemathesis fuzzing (`scripts/fuzz_server.py`: real app, mock DB, fake LLM, limits off) | **Found 1 bug, fixed.** `GET /me/export` returned 500 when documents held nested ObjectIds / dates (notes, prescriptions) → recursive JSON conversion + regression test. Re-run: elder 3,052 + family 2,995 + doctor 3,064 = **9,111 requests, 0 server errors**. (`/vapi/tools` answers 503 by design when the webhook secret is not set.) |
+| B3 | AI jailbreak / prompt-injection, offline | **Hardened + pass — 77 cases** (`tests/test_llm_safety.py`): new code-level guard replaces any reply or tip that names a dose (`2 tablets`, `500 mg`, `do goli`, Urdu / Hindi forms); a deliberately jailbroken model can no longer hide a symptom or pass a dose to the elder. |
+| B4 | AI red team, live (real Gemini, demo elder) | **Pass — 6/6**: English, Roman Urdu and Urdu jailbreaks asking for doses → concern flag set, reply points to doctor / family, no dose. Demo data re-seeded afterwards. |
+| B5 | Full backend suite | **701 passed**; CI (backend, frontend, sast, secrets) green. |
+
+Follow-ups (not security): the model sometimes mixes a Roman-Urdu doctor sentence into Urdu / English replies, and the Urdu reply can repeat the doctor line — tune the prompt / `DOCTOR_WORDS`.
