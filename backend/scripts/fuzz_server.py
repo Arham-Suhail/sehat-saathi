@@ -42,12 +42,22 @@ def main() -> None:
     tokens = {}
     with httpx.Client(base_url=base, timeout=30) as c:
         for role in ("elder", "family", "doctor"):
-            r = c.post("/auth/register", json={"name": f"Fuzz {role}", "email": f"{role}@fuzz.example", "password": "fuzz-pass-1234", "role": role})
+            r = c.post(
+                "/auth/register",
+                json={
+                    "name": f"Fuzz {role}",
+                    "email": f"{role}@fuzz.example",
+                    "password": "fuzz-pass-1234",
+                    "role": role,
+                },
+            )
             tokens[role] = r.json()["access_token"]
         h = {"Authorization": f"Bearer {tokens['elder']}"}
         for role in ("family", "doctor"):
             code = c.post("/invites", headers=h).json()["code"]
-            c.post("/invites/redeem", json={"code": code}, headers={"Authorization": f"Bearer {tokens[role]}"})
+            c.post(
+                "/invites/redeem", json={"code": code}, headers={"Authorization": f"Bearer {tokens[role]}"}
+            )
         c.post(
             "/medicines/confirm",
             json={"medicines": [{"name": "Panadol", "dose_text": "1 tab", "timings": ["08:00", "20:00"]}]},
