@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import { BigButton, BottomBar, Disclaimer, ErrorText, Notice, TopBar } from '../../components/ui';
@@ -60,14 +60,24 @@ export default function CheckIn() {
   // Opened from the phone button (?call=1): start the live call at once, or explain why it can't.
   const [params, setParams] = useSearchParams();
   const [callUnavailable, setCallUnavailable] = useState(false);
-  const autoStarted = useRef(false);
+  // Every time ?call=1 appears (also when this screen is already open), start a call unless one is
+  // already connecting or live. The param is removed right away so a re-render can't start twice.
+  const { configured: vapiOn, live: vapiLive, state: vapiState, start: vapiStart } = vapi;
   useEffect(() => {
-    if (params.get('call') !== '1' || autoStarted.current) return;
-    autoStarted.current = true;
+    if (params.get('call') !== '1') return;
+    if (!vapiOn) {
+      setParams({}, { replace: true });
+      setCallUnavailable(true);
+      return;
+    }
+    if (vapiLive || vapiState === 'connecting') {
+      setParams({}, { replace: true }); // a call is already on
+      return;
+    }
+    if (vapiState === 'saving') return; // keep the request: starts as soon as the last call is saved
     setParams({}, { replace: true });
-    if (vapi.configured) vapi.start();
-    else setCallUnavailable(true);
-  }, [params, setParams, vapi]);
+    vapiStart();
+  }, [params, setParams, vapiOn, vapiLive, vapiState, vapiStart]);
 
   const send = async () => {
     const message = text.trim();

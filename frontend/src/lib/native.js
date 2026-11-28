@@ -51,6 +51,7 @@ let audioCtx;
 export function chime() {
   try {
     if (localStorage.getItem('ss_sound') === 'off') return;
+    if (window.__ssCallLive) return; // stay quiet during a live call (the mic would hear it)
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     const t0 = audioCtx.currentTime;
     [

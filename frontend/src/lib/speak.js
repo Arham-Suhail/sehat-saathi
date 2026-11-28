@@ -27,6 +27,7 @@ const langFor = () => (getLang() === 'ur' ? 'ur-PK' : getLang() === 'en' ? 'en-I
 
 export async function speak(text, { force = false } = {}) {
   if (!text || (!force && !speakEnabled())) return;
+  if (typeof window !== 'undefined' && window.__ssCallLive) return; // never talk over a live Chotu call
   const lang = langFor();
   try {
     if (isNative()) {
